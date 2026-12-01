@@ -1,20 +1,25 @@
 # Render Blueprint — free Docker web service for the Fix Loop API.
-# Dashboard: New > Blueprint > point at this repository.
+# Dashboard: New > Blueprint > connect the repo. Render reads this file.
 #
 # Free plan facts that shape this file (Render's own free page, Dec 2026):
 #   - 512 MB RAM, shared CPU, 750 instance hours/month, no credit card
 #   - spins down after 15 minutes idle; wakes in about a minute
 #   - no persistent disk, so attachment files do not survive a restart
+#
+# Schema notes (this file previously failed validation because of them):
+#   - the monorepo subdirectory field is `rootDir`, NOT `rootDirectory`
+#   - `dockerfilePath` and `dockerContext` are resolved relative to `rootDir`
+#   - `autoDeploy` is a deprecated alias; auto-deploy on push is the default
 services:
   - type: web
     name: fixloop-api
     runtime: docker
     plan: free
     region: singapore
-    rootDirectory: apps/api
+    rootDir: apps/api
     dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /actuator/health
-    autoDeploy: true
     envVars:
       # Session pooler: the direct db.<ref>.supabase.co host is IPv6-only.
       - key: DATABASE_URL
