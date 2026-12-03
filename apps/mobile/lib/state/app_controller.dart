@@ -73,6 +73,25 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// FR-103: reuse the stored refresh token on launch instead of asking for
+  /// the password again. Silent on failure so the sign-in screen simply shows.
+  Future<bool> restoreSession() async {
+    _busy = true;
+    notifyListeners();
+    try {
+      if (!await api.restoreSession()) return false;
+      _currentUser = await api.me();
+      await loadInitialData();
+      return true;
+    } on ApiException {
+      _currentUser = null;
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> loadInitialData() async {
     if (_currentUser == null) return;
     try {

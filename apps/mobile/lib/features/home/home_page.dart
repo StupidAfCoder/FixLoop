@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
+import '../analytics/analytics_report_page.dart';
 import '../../design/widgets.dart';
 import '../../preview/photo_picker.dart';
 import '../../state/app_controller.dart';
@@ -565,6 +566,16 @@ class _CampusHomePageState extends State<CampusHomePage> {
                 _KpiCard(label: 'Verified', value: analytics.verifiedCount),
                 _KpiCard(label: 'Overdue SLA', value: analytics.overdueCount, highlightAlert: analytics.overdueCount > 0),
               ],
+            ),
+            const SizedBox(height: 20),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => AnalyticsReportPage(controller: widget.controller),
+                ),
+              ),
+              icon: const Icon(Icons.insights_rounded),
+              label: const Text('Open operations report'),
             ),
             const SizedBox(height: 24),
             Text('By status', style: text.titleMedium),

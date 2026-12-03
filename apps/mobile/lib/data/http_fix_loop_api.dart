@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart' as http_parser;
 
 import 'fix_loop_api.dart';
 import 'models.dart';
+import 'session_store.dart';
 
 /// Injected at build time, never at runtime:
 ///
@@ -74,11 +75,14 @@ class HttpFixLoopApi implements FixLoopApi {
   HttpFixLoopApi({
     String? baseUrl,
     http.Client? client,
+    SessionStore? sessionStore,
   })  : _baseUrl = _trimTrailingSlash(baseUrl ?? resolveApiBaseUrl()),
-        _client = client ?? http.Client();
+        _client = client ?? http.Client(),
+        _sessionStore = sessionStore;
 
   final String _baseUrl;
   final http.Client _client;
+  final SessionStore? _sessionStore;
 
   String? _accessToken;
   String? _refreshToken;
@@ -109,6 +113,7 @@ class HttpFixLoopApi implements FixLoopApi {
     final session = AuthSession.fromJson(map);
     _accessToken = session.accessToken;
     _refreshToken = session.refreshToken;
+    await _persistRefreshToken();
     return session;
   }
 
@@ -133,10 +138,27 @@ class HttpFixLoopApi implements FixLoopApi {
   }
 
   @override
+  Future<bool> restoreSession() async {
+    final store = _sessionStore;
+    if (store == null || _accessToken != null) return false;
+    final saved = await store.readRefreshToken();
+    if (saved == null) return false;
+    _refreshToken = saved;
+    final restored = await _refreshSession();
+    if (!restored) await store.writeRefreshToken(null);
+    return restored;
+  }
+
+  Future<void> _persistRefreshToken() async {
+    await _sessionStore?.writeRefreshToken(_refreshToken);
+  }
+
+  @override
   Future<void> logout() async {
     final refresh = _refreshToken;
     _accessToken = null;
     _refreshToken = null;
+    await _persistRefreshToken();
     if (refresh == null || refresh.isEmpty) return;
     try {
       await _client.post(
@@ -476,12 +498,14 @@ class HttpFixLoopApi implements FixLoopApi {
           final session = AuthSession.fromJson(decoded);
           _accessToken = session.accessToken;
           _refreshToken = session.refreshToken;
+          await _persistRefreshToken();
           completer.complete(true);
           return true;
         }
       }
       _accessToken = null;
       _refreshToken = null;
+      await _persistRefreshToken();
       completer.complete(false);
       return false;
     } catch (_) {

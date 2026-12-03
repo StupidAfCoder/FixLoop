@@ -6,6 +6,10 @@ import 'models.dart';
 abstract interface class FixLoopApi {
   void setSessionExpiredHandler(void Function()? handler);
 
+  /// Reuses a stored refresh token so a restart does not ask for the password.
+  /// Returns false when there is nothing stored or the token was revoked.
+  Future<bool> restoreSession();
+
   Future<AuthSession> login({required String email, required String password});
 
   Future<UserAccount> register({

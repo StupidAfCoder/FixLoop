@@ -719,6 +719,9 @@ class AnalyticsSummary {
     required this.byStatus,
     required this.byDepartment,
     required this.createdPerDay,
+    this.mttrHours,
+    this.hotspots = const <HotspotCount>[],
+    this.departmentPerformance = const <DepartmentPerformance>[],
   });
 
   final int totalComplaints;
@@ -732,6 +735,11 @@ class AnalyticsSummary {
   final List<DepartmentCount> byDepartment;
   final List<DailyCreatedCount> createdPerDay;
 
+  /// Null for a STUDENT caller: response performance is staff information.
+  final double? mttrHours;
+  final List<HotspotCount> hotspots;
+  final List<DepartmentPerformance> departmentPerformance;
+
   factory AnalyticsSummary.fromJson(Map<String, dynamic> json) {
     final rawStatus =
         json['byStatus'] is List<dynamic> ? json['byStatus'] as List<dynamic> : const <dynamic>[];
@@ -740,6 +748,12 @@ class AnalyticsSummary {
         : const <dynamic>[];
     final rawDaily = json['createdPerDay'] is List<dynamic>
         ? json['createdPerDay'] as List<dynamic>
+        : const <dynamic>[];
+    final rawHotspots = json['hotspots'] is List<dynamic>
+        ? json['hotspots'] as List<dynamic>
+        : const <dynamic>[];
+    final rawPerformance = json['departmentPerformance'] is List<dynamic>
+        ? json['departmentPerformance'] as List<dynamic>
         : const <dynamic>[];
     return AnalyticsSummary(
       totalComplaints: _asInt(json['totalComplaints']),
@@ -754,6 +768,63 @@ class AnalyticsSummary {
           rawDept.whereType<Map<String, dynamic>>().map(DepartmentCount.fromJson).toList(),
       createdPerDay:
           rawDaily.whereType<Map<String, dynamic>>().map(DailyCreatedCount.fromJson).toList(),
+      mttrHours: json['mttrHours'] is num
+          ? (json['mttrHours'] as num).toDouble()
+          : null,
+      hotspots: rawHotspots
+          .whereType<Map<String, dynamic>>()
+          .map(HotspotCount.fromJson)
+          .toList(),
+      departmentPerformance: rawPerformance
+          .whereType<Map<String, dynamic>>()
+          .map(DepartmentPerformance.fromJson)
+          .toList(),
+    );
+  }
+}
+
+/// A location that generated a disproportionate share of complaints.
+class HotspotCount {
+  const HotspotCount({required this.locationName, required this.count});
+
+  final String locationName;
+  final int count;
+
+  factory HotspotCount.fromJson(Map<String, dynamic> json) {
+    return HotspotCount(
+      locationName: (json['locationName'] as String?)?.trim().isNotEmpty == true
+          ? json['locationName'] as String
+          : 'Unnamed location',
+      count: _asInt(json['count']),
+    );
+  }
+}
+
+/// FR-1004: per-department throughput and mean time to resolve.
+class DepartmentPerformance {
+  const DepartmentPerformance({
+    required this.departmentName,
+    required this.departmentCode,
+    required this.openCount,
+    required this.resolvedCount,
+    this.averageResolutionHours,
+  });
+
+  final String departmentName;
+  final String departmentCode;
+  final int openCount;
+  final int resolvedCount;
+  final double? averageResolutionHours;
+
+  factory DepartmentPerformance.fromJson(Map<String, dynamic> json) {
+    return DepartmentPerformance(
+      departmentName: (json['departmentName'] as String?) ?? 'Unknown department',
+      departmentCode: (json['departmentCode'] as String?) ?? '',
+      openCount: _asInt(json['openCount']),
+      resolvedCount: _asInt(json['resolvedCount']),
+      averageResolutionHours: json['averageResolutionHours'] is num
+          ? (json['averageResolutionHours'] as num).toDouble()
+          : null,
     );
   }
 }

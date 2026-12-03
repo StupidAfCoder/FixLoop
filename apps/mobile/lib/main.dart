@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'data/fix_loop_api.dart';
 import 'data/http_fix_loop_api.dart';
+import 'data/session_store.dart';
 import 'design/fix_loop_theme.dart';
 import 'features/auth/auth_page.dart';
 import 'features/home/home_page.dart';
@@ -41,7 +44,12 @@ class _FixLoopAppState extends State<FixLoopApp> {
       return;
     }
     try {
-      _controller = AppController(api: HttpFixLoopApi());
+      _controller = AppController(
+        api: HttpFixLoopApi(sessionStore: SecureSessionStore()),
+      );
+      // FR-103: try a stored refresh token; a plain cold open shows the
+      // sign-in screen only when there is nothing valid to reuse.
+      unawaited(_controller!.restoreSession());
     } on ApiConfigurationException catch (error) {
       // A release build with no API_BASE_URL must say so on screen. Crashing in
       // initState would show a blank frame with the reason only in logcat.

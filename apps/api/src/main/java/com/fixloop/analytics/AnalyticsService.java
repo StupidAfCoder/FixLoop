@@ -6,6 +6,8 @@ import java.util.UUID;
 import com.fixloop.analytics.dto.AnalyticsSummaryResponse;
 import com.fixloop.analytics.dto.AnalyticsSummaryResponse.DailyCreatedCount;
 import com.fixloop.analytics.dto.AnalyticsSummaryResponse.DepartmentCount;
+import com.fixloop.analytics.dto.AnalyticsSummaryResponse.DepartmentPerformance;
+import com.fixloop.analytics.dto.AnalyticsSummaryResponse.HotspotCount;
 import com.fixloop.analytics.dto.AnalyticsSummaryResponse.StatusCount;
 import com.fixloop.auth.AuthService;
 import com.fixloop.auth.Role;
@@ -59,7 +61,9 @@ public class AnalyticsService {
         if (caller.role() == Role.STUDENT) {
             return new AnalyticsSummaryResponse(
                 total, open, inProgress, awaitingVerification, verified, rejected,
-                overdueCount, statusCounts, List.of(), List.of());
+                overdueCount, statusCounts, List.of(), List.of(),
+                // Response performance is staff information, not reporter information.
+                null, List.of(), List.of());
         }
 
         List<DepartmentCount> departmentCounts = repository.findOpenByDepartment().stream()
@@ -72,8 +76,24 @@ public class AnalyticsService {
 
         List<DailyCreatedCount> createdPerDay = repository.findCreatedPerDay();
 
+        Double mttrHours = repository.averageResolutionHours();
+
+        List<HotspotCount> hotspots = repository.findHotspots().stream()
+            .map(row -> new HotspotCount(row.locationName(), row.count()))
+            .toList();
+
+        List<DepartmentPerformance> departmentPerformance = repository.findDepartmentPerformance().stream()
+            .filter(row -> caller.role() == Role.ADMIN
+                || !"RESTRICTED".equals(row.departmentKind())
+                || (caller.departmentId() != null && caller.departmentId().equals(row.departmentId())))
+            .map(row -> new DepartmentPerformance(
+                row.departmentId(), row.departmentCode(), row.departmentName(),
+                row.openCount(), row.resolvedCount(), row.averageResolutionHours()))
+            .toList();
+
         return new AnalyticsSummaryResponse(
             total, open, inProgress, awaitingVerification, verified, rejected,
-            overdueCount, statusCounts, departmentCounts, createdPerDay);
+            overdueCount, statusCounts, departmentCounts, createdPerDay,
+            mttrHours, hotspots, departmentPerformance);
     }
 }

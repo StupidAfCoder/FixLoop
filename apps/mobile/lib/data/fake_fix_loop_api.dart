@@ -268,6 +268,9 @@ class FakeFixLoopApi implements FixLoopApi {
   }
 
   @override
+  Future<bool> restoreSession() async => false;
+
+  @override
   Future<UserAccount> me() async => _requireUser();
 
   @override
