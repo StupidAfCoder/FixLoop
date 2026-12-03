@@ -829,6 +829,69 @@ class DepartmentPerformance {
   }
 }
 
+/// An account as an administrator sees it. Password data is never included.
+class AdminUserRecord {
+  const AdminUserRecord({
+    required this.id,
+    required this.email,
+    required this.fullName,
+    required this.role,
+    this.departmentId,
+    this.departmentName,
+    this.scopeLocationId,
+    required this.active,
+    required this.mustChangePassword,
+  });
+
+  final String id;
+  final String email;
+  final String fullName;
+  final UserRole role;
+  final String? departmentId;
+  final String? departmentName;
+  final String? scopeLocationId;
+  final bool active;
+  final bool mustChangePassword;
+
+  factory AdminUserRecord.fromJson(Map<String, dynamic> json) {
+    return AdminUserRecord(
+      id: _asString(json['id']),
+      email: _asString(json['email']),
+      fullName: _asString(json['fullName']),
+      role: UserRole.fromApi(_asNullableString(json['role'])),
+      departmentId: _asNullableString(json['departmentId']),
+      departmentName: _asNullableString(json['departmentName']),
+      scopeLocationId: _asNullableString(json['scopeLocationId']),
+      // Only an explicit `false` disables an account.
+      active: json['active'] != false,
+      mustChangePassword: json['mustChangePassword'] == true,
+    );
+  }
+}
+
+/// The one-time password shown once after an administrator creates an account.
+class CreatedStaffAccount {
+  const CreatedStaffAccount({required this.user, required this.temporaryPassword});
+
+  final AdminUserRecord user;
+  final String temporaryPassword;
+
+  factory CreatedStaffAccount.fromJson(Map<String, dynamic> json) {
+    final rawUser = json['user'];
+    if (rawUser is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 200,
+        code: 'INVALID_RESPONSE',
+        message: 'The server did not return the created account.',
+      );
+    }
+    return CreatedStaffAccount(
+      user: AdminUserRecord.fromJson(rawUser),
+      temporaryPassword: _asString(json['temporaryPassword']),
+    );
+  }
+}
+
 class ApiException implements Exception {
   const ApiException({
     required this.statusCode,

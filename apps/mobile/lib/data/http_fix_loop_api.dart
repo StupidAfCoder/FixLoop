@@ -232,6 +232,66 @@ class HttpFixLoopApi implements FixLoopApi {
   }
 
   @override
+  Future<List<AdminUserRecord>> listUsers({
+    String? role,
+    String? departmentId,
+    String? q,
+  }) async {
+    final query = <String, String>{
+      if (role != null && role.isNotEmpty) 'role': role,
+      if (departmentId != null && departmentId.isNotEmpty) 'departmentId': departmentId,
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+    };
+    final response = await _sendWithRefresh(
+      () => _client.get(_uri('/api/v1/admin/users', query), headers: _jsonHeaders()),
+    );
+    return _decodeList(response).map(AdminUserRecord.fromJson).toList();
+  }
+
+  @override
+  Future<CreatedStaffAccount> createUser({
+    required String email,
+    required String fullName,
+    required UserRole role,
+    String? departmentId,
+  }) async {
+    final response = await _sendWithRefresh(
+      () => _client.post(
+        _uri('/api/v1/admin/users'),
+        headers: _jsonHeaders(),
+        body: jsonEncode(<String, dynamic>{
+          'email': email.trim(),
+          'fullName': fullName.trim(),
+          'role': role.apiValue,
+          if (departmentId != null && departmentId.isNotEmpty) 'departmentId': departmentId,
+        }),
+      ),
+    );
+    return CreatedStaffAccount.fromJson(_decodeObject(response));
+  }
+
+  @override
+  Future<AdminUserRecord> updateUser(
+    String id, {
+    UserRole? role,
+    String? departmentId,
+    bool? active,
+  }) async {
+    final response = await _sendWithRefresh(
+      () => _client.patch(
+        _uri('/api/v1/admin/users/$id'),
+        headers: _jsonHeaders(),
+        body: jsonEncode(<String, dynamic>{
+          if (role != null) 'role': role.apiValue,
+          if (departmentId != null && departmentId.isNotEmpty) 'departmentId': departmentId,
+          if (active != null) 'active': active,
+        }),
+      ),
+    );
+    return AdminUserRecord.fromJson(_decodeObject(response));
+  }
+
+  @override
   Future<ComplaintPage> listComplaints({
     String? status,
     String? departmentId,

@@ -35,6 +35,31 @@ abstract interface class FixLoopApi {
 
   Future<List<StaffMemberModel>> listStaff({String? departmentId});
 
+  /// Administrator console: every account, optionally filtered.
+  Future<List<AdminUserRecord>> listUsers({
+    String? role,
+    String? departmentId,
+    String? q,
+  });
+
+  /// Creates a staff, supervisor or admin account and returns its one-time
+  /// temporary password.
+  Future<CreatedStaffAccount> createUser({
+    required String email,
+    required String fullName,
+    required UserRole role,
+    String? departmentId,
+  });
+
+  /// Changes a role, department or active flag; null arguments keep their
+  /// current value. The affected sessions are revoked on the server.
+  Future<AdminUserRecord> updateUser(
+    String id, {
+    UserRole? role,
+    String? departmentId,
+    bool? active,
+  });
+
   Future<ComplaintPage> listComplaints({
     String? status,
     String? departmentId,

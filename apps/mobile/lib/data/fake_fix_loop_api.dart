@@ -29,6 +29,8 @@ class FakeFixLoopApi implements FixLoopApi {
   final List<LocationModel> _locations = <LocationModel>[];
   final List<DepartmentModel> _departments = <DepartmentModel>[];
   final List<StaffMemberModel> _staff = <StaffMemberModel>[];
+  final List<AdminUserRecord> _adminUsers = <AdminUserRecord>[];
+  int _nextAdminUserId = 1;
   final Map<String, ComplaintDetail> _complaints = <String, ComplaintDetail>{};
   final Map<String, String> _idempotencyToId = <String, String>{};
   final Map<String, Uint8List> _uploadedBytesByKey = <String, Uint8List>{};
@@ -85,6 +87,14 @@ class FakeFixLoopApi implements FixLoopApi {
     _staff.addAll(const <StaffMemberModel>[
       StaffMemberModel(id: 'staff-fac', fullName: 'Ramesh Kumar', email: 'tech.fac@bmu.edu.in', role: UserRole.staff, departmentId: facId, departmentName: 'Facilities & Maintenance'),
       StaffMemberModel(id: 'sup-fac', fullName: 'Anil Kapoor', email: 'head.fac@bmu.edu.in', role: UserRole.supervisor, departmentId: facId, departmentName: 'Facilities & Maintenance'),
+    ]);
+
+    _adminUsers.addAll(const <AdminUserRecord>[
+      AdminUserRecord(id: 'admin-1', email: 'admin@bmu.edu.in', fullName: 'Campus Admin', role: UserRole.admin, active: true, mustChangePassword: false),
+      AdminUserRecord(id: 'sup-fac', email: 'head.fac@bmu.edu.in', fullName: 'Anil Kapoor', role: UserRole.supervisor, departmentId: facId, departmentName: 'Facilities & Maintenance', scopeLocationId: locCampus, active: true, mustChangePassword: false),
+      AdminUserRecord(id: 'staff-fac', email: 'tech.fac@bmu.edu.in', fullName: 'Ramesh Kumar', role: UserRole.staff, departmentId: facId, departmentName: 'Facilities & Maintenance', active: true, mustChangePassword: false),
+      AdminUserRecord(id: 'stu-1', email: 'student1@bmu.edu.in', fullName: 'Aarav Mehta', role: UserRole.student, active: true, mustChangePassword: false),
+      AdminUserRecord(id: 'stu-2', email: 'student2@bmu.edu.in', fullName: 'Priya Sharma', role: UserRole.student, active: true, mustChangePassword: false),
     ]);
 
     final now = DateTime.now().toUtc();
@@ -318,6 +328,150 @@ class FakeFixLoopApi implements FixLoopApi {
     }
     if (departmentId == null) return List<StaffMemberModel>.from(_staff);
     return _staff.where((s) => s.departmentId == departmentId).toList();
+  }
+
+  @override
+  Future<List<AdminUserRecord>> listUsers({
+    String? role,
+    String? departmentId,
+    String? q,
+  }) async {
+    final user = _requireUser();
+    if (user.role != UserRole.admin) {
+      throw const ApiException(statusCode: 403, code: 'FORBIDDEN', message: 'Only administrators can manage accounts.');
+    }
+    final query = q?.trim().toLowerCase();
+    return _adminUsers.where((u) {
+      if (role != null && role.isNotEmpty && u.role != UserRole.fromApi(role)) return false;
+      if (departmentId != null && u.departmentId != departmentId) return false;
+      if (query != null &&
+          query.isNotEmpty &&
+          !u.fullName.toLowerCase().contains(query) &&
+          !u.email.toLowerCase().contains(query)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  @override
+  Future<CreatedStaffAccount> createUser({
+    required String email,
+    required String fullName,
+    required UserRole role,
+    String? departmentId,
+  }) async {
+    final user = _requireUser();
+    if (user.role != UserRole.admin) {
+      throw const ApiException(statusCode: 403, code: 'FORBIDDEN', message: 'Only administrators can manage accounts.');
+    }
+    if (role == UserRole.student) {
+      throw const ApiException(statusCode: 400, code: 'INVALID_ROLE', message: 'Students create their own accounts through registration.');
+    }
+    if (role == UserRole.staff && departmentId == null) {
+      throw const ApiException(statusCode: 400, code: 'DEPARTMENT_REQUIRED', message: 'A staff member must belong to a department.');
+    }
+    final normalisedEmail = email.trim().toLowerCase();
+    if (_usersByEmail.containsKey(normalisedEmail)) {
+      throw const ApiException(statusCode: 409, code: 'EMAIL_ALREADY_REGISTERED', message: 'An account already exists for this address.');
+    }
+    final department = _departments.where((d) => d.id == departmentId).firstOrNull;
+    final created = AdminUserRecord(
+      id: 'user-admin-${_nextAdminUserId++}',
+      email: normalisedEmail,
+      fullName: fullName.trim(),
+      role: role,
+      departmentId: departmentId,
+      departmentName: department?.name,
+      active: true,
+      mustChangePassword: true,
+    );
+    _adminUsers.add(created);
+    final account = UserAccount(
+      id: created.id,
+      email: created.email,
+      fullName: created.fullName,
+      role: role,
+      departmentId: departmentId,
+    );
+    _usersByEmail[normalisedEmail] = account;
+    _passwordsByEmail[normalisedEmail] = 'Campus-Temp-2026';
+    if (role.isStaffOrAbove) {
+      _staff.add(StaffMemberModel(
+        id: created.id,
+        fullName: created.fullName,
+        email: created.email,
+        role: role,
+        departmentId: departmentId,
+        departmentName: department?.name,
+      ));
+    }
+    return CreatedStaffAccount(user: created, temporaryPassword: 'Campus-Temp-2026');
+  }
+
+  @override
+  Future<AdminUserRecord> updateUser(
+    String id, {
+    UserRole? role,
+    String? departmentId,
+    bool? active,
+  }) async {
+    final caller = _requireUser();
+    if (caller.role != UserRole.admin) {
+      throw const ApiException(statusCode: 403, code: 'FORBIDDEN', message: 'Only administrators can manage accounts.');
+    }
+    final index = _adminUsers.indexWhere((u) => u.id == id);
+    if (index < 0) {
+      throw const ApiException(statusCode: 404, code: 'USER_NOT_FOUND', message: 'That account does not exist.');
+    }
+    final current = _adminUsers[index];
+    final nextRole = role ?? current.role;
+    final nextActive = active ?? current.active;
+    final nextDepartmentId = departmentId ?? current.departmentId;
+    if (caller.id == id && (nextRole != current.role || nextActive != current.active)) {
+      throw const ApiException(statusCode: 403, code: 'SELF_UPDATE_FORBIDDEN', message: 'Ask another administrator to change your own role or status.');
+    }
+    if (nextRole == UserRole.staff && nextDepartmentId == null) {
+      throw const ApiException(statusCode: 422, code: 'STAFF_DEPARTMENT_REQUIRED', message: 'A staff member must belong to a department.');
+    }
+    final department = _departments.where((d) => d.id == nextDepartmentId).firstOrNull;
+    final updated = AdminUserRecord(
+      id: current.id,
+      email: current.email,
+      fullName: current.fullName,
+      role: nextRole,
+      departmentId: nextDepartmentId,
+      departmentName: department?.name,
+      scopeLocationId: current.scopeLocationId,
+      active: nextActive,
+      mustChangePassword: current.mustChangePassword,
+    );
+    _adminUsers[index] = updated;
+    _staff.removeWhere((s) => s.id == id);
+    if (nextRole.isStaffOrAbove) {
+      _staff.add(StaffMemberModel(
+        id: updated.id,
+        fullName: updated.fullName,
+        email: updated.email,
+        role: nextRole,
+        departmentId: nextDepartmentId,
+        departmentName: department?.name,
+      ));
+    }
+    final existingAccount = _usersByEmail[updated.email];
+    if (existingAccount != null) {
+      _usersByEmail[updated.email] = UserAccount(
+        id: existingAccount.id,
+        email: existingAccount.email,
+        fullName: existingAccount.fullName,
+        role: nextRole,
+        departmentId: nextDepartmentId,
+        scopeLocationId: existingAccount.scopeLocationId,
+        emailVerified: existingAccount.emailVerified,
+        mustChangePassword: existingAccount.mustChangePassword,
+      );
+    }
+    return updated;
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
+import '../admin/admin_console_page.dart';
 import '../analytics/analytics_report_page.dart';
 import '../../design/widgets.dart';
 import '../../preview/photo_picker.dart';
@@ -191,6 +192,7 @@ class _CampusHomePageState extends State<CampusHomePage> {
     final colors = Theme.of(context).colorScheme;
     final unread = widget.controller.unreadNotificationCount;
 
+    final isAdmin = _user.role == UserRole.admin;
     final destinations = _isStaffOrAbove
         ? <NavigationDestination>[
             const NavigationDestination(icon: Icon(Icons.inbox_outlined), label: 'Queue'),
@@ -199,6 +201,11 @@ class _CampusHomePageState extends State<CampusHomePage> {
               icon: _NotificationIcon(count: unread),
               label: 'Updates',
             ),
+            if (isAdmin)
+              const NavigationDestination(
+                icon: Icon(Icons.admin_panel_settings_outlined),
+                label: 'Admin',
+              ),
             const NavigationDestination(icon: Icon(Icons.account_circle_outlined), label: 'Profile'),
           ]
         : <NavigationDestination>[
@@ -213,11 +220,15 @@ class _CampusHomePageState extends State<CampusHomePage> {
     final effectiveTab = _tabIndex.clamp(0, destinations.length - 1);
     final isQueueTab = effectiveTab == 0;
     final isAnalyticsTab = _isStaffOrAbove && effectiveTab == 1;
-    final isUpdatesTab = (_isStaffOrAbove && effectiveTab == 2) || (!_isStaffOrAbove && effectiveTab == 1);
+    final isAdminTab = isAdmin && effectiveTab == 3;
+    final isUpdatesTab =
+        (_isStaffOrAbove && effectiveTab == 2) || (!_isStaffOrAbove && effectiveTab == 1);
 
     final screenTitle = isQueueTab
         ? (_isStaffOrAbove ? 'Operations queue' : 'Campus home')
-        : (isAnalyticsTab ? 'Campus analytics' : (isUpdatesTab ? 'Updates' : 'Profile'));
+        : (isAnalyticsTab
+            ? 'Campus analytics'
+            : (isAdminTab ? 'Admin console' : (isUpdatesTab ? 'Updates' : 'Profile')));
 
     return FixScreen(
       title: screenTitle,
@@ -264,7 +275,14 @@ class _CampusHomePageState extends State<CampusHomePage> {
                 ? _buildComplaintsTab(context)
                 : (isAnalyticsTab
                     ? _buildAnalyticsTab(context)
-                    : (isUpdatesTab ? _buildUpdatesTab(context) : _buildProfileTab(context))),
+                    : (isAdminTab
+                        ? AdminConsolePage(
+                            controller: widget.controller,
+                            onChanged: _refreshAll,
+                          )
+                        : (isUpdatesTab
+                            ? _buildUpdatesTab(context)
+                            : _buildProfileTab(context)))),
           ),
           if (isQueueTab && (_user.role == UserRole.student || _user.role == UserRole.admin))
             Padding(
@@ -805,6 +823,18 @@ class _CampusHomePageState extends State<CampusHomePage> {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _refreshAll,
           ),
+          if (_user.role == UserRole.admin) ...<Widget>[
+            const SizedBox(height: 10),
+            ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              tileColor: colors.surfaceContainerLow,
+              leading: const Icon(Icons.admin_panel_settings_outlined),
+              title: const Text('Admin console'),
+              subtitle: const Text('Accounts, departments and triage assignment'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => setState(() => _tabIndex = 3),
+            ),
+          ],
           const SizedBox(height: 24),
           OutlinedButton.icon(
             key: const ValueKey<String>('sign-out-button'),

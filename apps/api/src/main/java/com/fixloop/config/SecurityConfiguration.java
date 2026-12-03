@@ -81,6 +81,8 @@ public class SecurityConfiguration {
                 .requestMatchers(PUBLIC_PATHS).permitAll()
                 .requestMatchers(AUTHENTICATED_PATHS).authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/staff").hasAnyRole("SUPERVISOR", "ADMIN")
+                // The whole administrator console is closed to every other role.
+                .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/v1/complaints").hasAnyRole("STUDENT", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/complaints", "/api/v1/complaints/*").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/complaints/*/transition",
