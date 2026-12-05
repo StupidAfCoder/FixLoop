@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.fixloop.admin.dto.AdminUserResponse;
 import com.fixloop.admin.dto.CreateUserRequest;
 import com.fixloop.admin.dto.CreatedAccountResponse;
+import com.fixloop.admin.dto.ResetPasswordResponse;
 import com.fixloop.admin.dto.UpdateUserRequest;
 import com.fixloop.auth.AuthService;
 import com.fixloop.auth.PasswordPolicy;
@@ -106,6 +107,39 @@ public class AdminService {
             .orElseThrow(() -> new IllegalStateException("Created account not found"));
         log.info("Administrator {} created {} account {}", callerId, role, id);
         return new CreatedAccountResponse(created, temporaryPassword);
+    }
+
+    /**
+     * Replaces a forgotten password with a new one-time password, so a
+     * supervisor does not need a duplicate account.
+     *
+     * <p>The old password stops working immediately and every refresh token is
+     * revoked, so no other device can renew a session; an access token already
+     * issued remains valid for at most its short lifetime. The account is marked
+     * {@code must_change_password}, so the token it can obtain is confined to
+     * changing the password (see {@code PasswordChangeRequiredFilter}).
+     *
+     * <p>An administrator cannot reset their own password here: that would end
+     * their own session mid-action. Another administrator can do it.
+     */
+    @Transactional
+    public ResetPasswordResponse resetPassword(UUID callerId, UUID userId) {
+        requireAdmin(callerId);
+        if (userId.equals(callerId)) {
+            throw ApiException.forbidden("SELF_RESET_FORBIDDEN",
+                "Ask another administrator to reset your password.");
+        }
+        adminUsers.findUserById(userId)
+            .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND",
+                "That account does not exist."));
+
+        String temporaryPassword = newTemporaryPassword();
+        users.updatePasswordHash(userId, passwordEncoder.encode(temporaryPassword), true);
+        refreshTokens.revokeAllForUser(userId);
+        log.info("Administrator {} reset the password for account {}", callerId, userId);
+        AdminUserResponse updated = adminUsers.findUserById(userId)
+            .orElseThrow(() -> new IllegalStateException("Reset account not found"));
+        return new ResetPasswordResponse(updated, temporaryPassword);
     }
 
     @Transactional

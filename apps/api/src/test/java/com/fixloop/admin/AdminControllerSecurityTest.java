@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import com.fixloop.admin.dto.AdminUserResponse;
 import com.fixloop.admin.dto.CreatedAccountResponse;
+import com.fixloop.admin.dto.ResetPasswordResponse;
 import com.fixloop.auth.Role;
 import com.fixloop.config.AuthConfiguration;
 import com.fixloop.config.SecurityConfiguration;
@@ -94,6 +95,30 @@ class AdminControllerSecurityTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.temporaryPassword").value("TemporaryPass2345"))
             .andExpect(jsonPath("$.user.mustChangePassword").value(true));
+    }
+
+    @Test
+    void administratorsCanResetAForgottenPassword() throws Exception {
+        when(adminService.resetPassword(any(), any()))
+            .thenReturn(new ResetPasswordResponse(
+                new AdminUserResponse(TARGET_ID, "head.fac@bmu.edu.in", "Anil Kapoor",
+                    Role.SUPERVISOR, DEPARTMENT_ID, "Facilities", null, true, true),
+                "FreshPass2345Abcd"));
+
+        mvc.perform(post("/api/v1/admin/users/" + TARGET_ID + "/reset-password")
+                .with(adminJwt()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.temporaryPassword").value("FreshPass2345Abcd"))
+            .andExpect(jsonPath("$.user.mustChangePassword").value(true));
+    }
+
+    @Test
+    void supervisorsCannotResetPasswords() throws Exception {
+        mvc.perform(post("/api/v1/admin/users/" + TARGET_ID + "/reset-password")
+                .with(jwt().jwt(t -> t.subject(CALLER_ID.toString()).claim("role", "SUPERVISOR"))
+                    .authorities(new SimpleGrantedAuthority("ROLE_SUPERVISOR"))))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

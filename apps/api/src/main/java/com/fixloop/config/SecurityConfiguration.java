@@ -10,6 +10,7 @@ import com.fixloop.common.TraceIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -25,6 +26,7 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -61,7 +63,9 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
                                             JwtAuthenticationConverter jwtAuthenticationConverter,
-                                            CorsConfigurationSource corsConfigurationSource) throws Exception {
+                                            CorsConfigurationSource corsConfigurationSource,
+                                            PasswordChangeRequiredFilter passwordChangeRequiredFilter)
+            throws Exception {
         AuthenticationEntryPoint entryPoint = (request, response, exception) -> writeError(
             objectMapper, request, response, HttpServletResponse.SC_UNAUTHORIZED,
             "UNAUTHENTICATED", "Authentication is required.");
@@ -94,8 +98,27 @@ public class SecurityConfiguration {
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint(entryPoint)
                 .accessDeniedHandler(accessDeniedHandler))
+            // Runs after authorisation has passed and before the handler, so a
+            // valid one-time password still cannot reach any other endpoint.
+            .addFilterAfter(passwordChangeRequiredFilter, AuthorizationFilter.class)
             .headers(Customizer.withDefaults());
         return http.build();
+    }
+
+    /**
+     * Spring Boot registers every {@code Filter} bean directly with the servlet
+     * container, ahead of the security chain and therefore before the token is
+     * authenticated. Left on, that earlier pass would run first and the
+     * security-chain pass would then skip itself, so the restriction would
+     * silently never apply. Only the security chain may run it.
+     */
+    @Bean
+    FilterRegistrationBean<PasswordChangeRequiredFilter> passwordChangeRequiredFilterRegistration(
+            PasswordChangeRequiredFilter filter) {
+        FilterRegistrationBean<PasswordChangeRequiredFilter> registration =
+            new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     /**

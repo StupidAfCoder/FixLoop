@@ -7,6 +7,7 @@ import 'data/http_fix_loop_api.dart';
 import 'data/session_store.dart';
 import 'design/fix_loop_theme.dart';
 import 'features/auth/auth_page.dart';
+import 'features/auth/forced_password_change_page.dart';
 import 'features/home/home_page.dart';
 import 'preview/photo_picker.dart';
 import 'state/app_controller.dart';
@@ -86,11 +87,15 @@ class _FixLoopAppState extends State<FixLoopApp> {
         darkTheme: fixLoopTheme(Brightness.dark),
         themeMode: ThemeMode.system,
         home: controller.isSignedIn
-            ? CampusHomePage(
-                key: ValueKey<String>(controller.currentUser!.id),
-                controller: controller,
-                photoPicker: widget.photoPicker,
-              )
+            ? (controller.mustChangePassword
+                // An administrator created or reset this password, so nothing
+                // else in the app opens until the person chooses their own.
+                ? ForcedPasswordChangePage(controller: controller)
+                : CampusHomePage(
+                    key: ValueKey<String>(controller.currentUser!.id),
+                    controller: controller,
+                    photoPicker: widget.photoPicker,
+                  ))
             : AuthPage(controller: controller),
       ),
     );

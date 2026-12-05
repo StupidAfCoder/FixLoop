@@ -204,6 +204,47 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
     }
   }
 
+  /// The reporter marks the work fixed and attaches a photograph. The issue
+  /// waits in "Fixed, please check" until a supervisor or administrator reviews
+  /// the photo and closes it.
+  Future<void> _promptMarkFixed() async {
+    final detail = _detail;
+    if (detail == null) return;
+    final result = await showDialog<_ResolveDialogResult>(
+      context: context,
+      builder: (_) => _ResolveDialog(
+        allowPhotos: detail.photoPolicy != 'DISABLED',
+        requirePhoto: true,
+        title: 'Mark as fixed',
+        confirmLabel: 'Send for approval',
+        controller: widget.controller,
+        photoPicker: widget.photoPicker,
+      ),
+    );
+    if (result != null && mounted) {
+      await _runTransition(
+        toStatus: 'RESOLVED',
+        note: result.note,
+        attachmentKeys: result.attachmentKeys,
+      );
+    }
+  }
+
+  /// A supervisor or administrator marks the task done. Closes the issue.
+  Future<void> _promptManagerClose({required bool approving}) async {
+    final note = await showDialog<String>(
+      context: context,
+      builder: (_) => _NoteDialog(
+        title: approving ? 'Approve completed fix' : 'Mark task done',
+        hint: 'What was fixed? (optional)',
+        confirmLabel: approving ? 'Approve & close' : 'Mark done',
+        allowEmpty: true,
+      ),
+    );
+    if (note == null || !mounted) return;
+    await _runTransition(toStatus: 'VERIFIED', note: note);
+  }
+
   Future<void> _promptRouteOrReassign({required bool isRoute}) async {
     final detail = _detail;
     if (detail == null) return;
@@ -434,30 +475,55 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
     final role = user.role;
     final widgets = <Widget>[];
 
+    final isManager = role == UserRole.supervisor || role == UserRole.admin;
+
+    // The reporter can always report the work done with a photograph, even if
+    // nobody claimed the issue, so a forgotten task still gets closed.
+    if (role == UserRole.student &&
+        issue.isMine &&
+        (issue.status == ComplaintStatus.assigned ||
+            issue.status == ComplaintStatus.inProgress)) {
+      widgets.add(
+        PrimaryAction(
+          key: const ValueKey<String>('action-mark-fixed'),
+          label: 'Mark as fixed',
+          icon: Icons.add_a_photo_rounded,
+          busy: _mutating,
+          onPressed: _promptMarkFixed,
+        ),
+      );
+    }
+
     if (role == UserRole.student && issue.isMine && issue.status == ComplaintStatus.resolved) {
       widgets.add(
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const ValueKey<String>('action-reopen'),
-                onPressed: _mutating ? null : _promptReopen,
-                icon: const Icon(Icons.close_rounded),
-                label: const Text('Not fixed'),
+        Text(
+          'Waiting for a supervisor or administrator to approve the photo.',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton.icon(
-                key: const ValueKey<String>('action-verify'),
-                onPressed: _mutating
-                    ? null
-                    : () => _runTransition(toStatus: 'VERIFIED', openClosedPage: true),
-                icon: const Icon(Icons.check_rounded),
-                label: const Text('Fixed'),
-              ),
-            ),
-          ],
+        ),
+      );
+      widgets.add(const SizedBox(height: 10));
+      widgets.add(
+        OutlinedButton.icon(
+          key: const ValueKey<String>('action-reopen'),
+          onPressed: _mutating ? null : _promptReopen,
+          icon: const Icon(Icons.close_rounded),
+          label: const Text('Not fixed'),
+        ),
+      );
+      return widgets;
+    }
+
+    // A manager can approve a reporter's completed fix and close the loop.
+    if (isManager && issue.status == ComplaintStatus.resolved) {
+      widgets.add(
+        PrimaryAction(
+          key: const ValueKey<String>('action-approve'),
+          label: 'Approve fix & close',
+          icon: Icons.check_circle_outline_rounded,
+          busy: _mutating,
+          onPressed: () => _promptManagerClose(approving: true),
         ),
       );
       return widgets;
@@ -494,12 +560,21 @@ class _IssueDetailPageState extends State<IssueDetailPage> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: FilledButton.icon(
-                key: const ValueKey<String>('action-resolve'),
-                onPressed: _mutating ? null : _promptResolve,
-                icon: const Icon(Icons.task_alt_rounded),
-                label: const Text('Resolve'),
-              ),
+              child: isManager
+                  ? FilledButton.icon(
+                      key: const ValueKey<String>('action-close'),
+                      onPressed: _mutating
+                          ? null
+                          : () => _promptManagerClose(approving: false),
+                      icon: const Icon(Icons.task_alt_rounded),
+                      label: const Text('Mark done'),
+                    )
+                  : FilledButton.icon(
+                      key: const ValueKey<String>('action-resolve'),
+                      onPressed: _mutating ? null : _promptResolve,
+                      icon: const Icon(Icons.task_alt_rounded),
+                      label: const Text('Resolve'),
+                    ),
             ),
           ],
         ),
@@ -747,11 +822,13 @@ class _NoteDialog extends StatefulWidget {
     required this.title,
     required this.hint,
     required this.confirmLabel,
+    this.allowEmpty = false,
   });
 
   final String title;
   final String hint;
   final String confirmLabel;
+  final bool allowEmpty;
 
   @override
   State<_NoteDialog> createState() => _NoteDialogState();
@@ -782,7 +859,7 @@ class _NoteDialogState extends State<_NoteDialog> {
       actions: <Widget>[
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
-          onPressed: _controller.text.trim().isEmpty
+          onPressed: !widget.allowEmpty && _controller.text.trim().isEmpty
               ? null
               : () => Navigator.pop(context, _controller.text.trim()),
           child: Text(widget.confirmLabel),
@@ -803,11 +880,19 @@ class _ResolveDialog extends StatefulWidget {
     required this.allowPhotos,
     required this.controller,
     required this.photoPicker,
+    this.requirePhoto = false,
+    this.title = 'Mark resolved',
+    this.confirmLabel = 'Mark resolved',
   });
 
   final bool allowPhotos;
   final AppController controller;
   final PreviewPhotoPicker photoPicker;
+
+  /// When true the answer cannot be sent without a photograph.
+  final bool requirePhoto;
+  final String title;
+  final String confirmLabel;
 
   @override
   State<_ResolveDialog> createState() => _ResolveDialogState();
@@ -844,7 +929,7 @@ class _ResolveDialogState extends State<_ResolveDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Mark resolved'),
+      title: Text(widget.title),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -867,7 +952,9 @@ class _ResolveDialogState extends State<_ResolveDialog> {
                 label: Text(_uploading
                     ? 'Uploading...'
                     : (_uploadedKeys.isEmpty
-                        ? 'Add resolution photo (optional)'
+                        ? (widget.requirePhoto
+                            ? 'Add resolution photo (required)'
+                            : 'Add resolution photo (optional)')
                         : '${_uploadedKeys.length} photo attached')),
               ),
             ],
@@ -877,13 +964,15 @@ class _ResolveDialogState extends State<_ResolveDialog> {
       actions: <Widget>[
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
-          onPressed: _note.text.trim().isEmpty || _uploading
+          onPressed: _note.text.trim().isEmpty ||
+                  _uploading ||
+                  (widget.requirePhoto && widget.allowPhotos && _uploadedKeys.isEmpty)
               ? null
               : () => Navigator.pop(
                     context,
                     _ResolveDialogResult(note: _note.text.trim(), attachmentKeys: _uploadedKeys),
                   ),
-          child: const Text('Mark resolved'),
+          child: Text(widget.confirmLabel),
         ),
       ],
     );

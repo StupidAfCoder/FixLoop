@@ -194,6 +194,45 @@ public class ComplaintTxService {
             throw ApiException.conflict("VERSION_CONFLICT", VERSION_CONFLICT_MESSAGE);
         }
 
+        // Two ways to finish an issue, both explicit so a student can never close
+        // their own report without review:
+        //   - the reporter marks the work fixed with a photograph (RESOLVED),
+        //     which then waits for an administrator to approve it;
+        //   - a supervisor or an administrator closes the loop directly
+        //     (VERIFIED), from IN_PROGRESS or from an awaiting-approval RESOLVED.
+        String requestNote = request.note() == null ? "" : request.note().trim();
+        if (toStatus == ComplaintStatus.VERIFIED) {
+            if (caller.role() == Role.STUDENT) {
+                throw ApiException.forbidden("APPROVAL_REQUIRED",
+                    "A supervisor or an administrator has to approve a completed fix.");
+            }
+            if (caller.role() == Role.SUPERVISOR || caller.role() == Role.ADMIN) {
+                if (fromStatus != ComplaintStatus.IN_PROGRESS && fromStatus != ComplaintStatus.RESOLVED) {
+                    throw ApiException.unprocessable("INVALID_TRANSITION",
+                        "Cannot close a complaint that is " + fromStatus.name() + ".");
+                }
+                handleManagerClose(caller, complaint, fromStatus, requestNote);
+                ComplaintRecord closed = repository.findById(complaintId)
+                    .orElseThrow(() -> new IllegalStateException("Closed complaint not found"));
+                return loadDetailForRecord(closed, caller);
+            }
+        }
+
+        if (toStatus == ComplaintStatus.RESOLVED && caller.role() == Role.STUDENT) {
+            if (!complaint.reporterId().equals(caller.id())) {
+                throw ApiException.forbidden("NOT_YOUR_COMPLAINT",
+                    "Only the student who reported this issue can mark it fixed.");
+            }
+            if (fromStatus != ComplaintStatus.ASSIGNED && fromStatus != ComplaintStatus.IN_PROGRESS) {
+                throw ApiException.unprocessable("INVALID_TRANSITION",
+                    "Cannot mark a complaint fixed when it is " + fromStatus.name() + ".");
+            }
+            handleReporterMarksFixed(caller, complaint, request, requestNote);
+            ComplaintRecord fixed = repository.findById(complaintId)
+                .orElseThrow(() -> new IllegalStateException("Updated complaint not found"));
+            return loadDetailForRecord(fixed, caller);
+        }
+
         ComplaintRepository.TransitionRuleRecord rule = repository
             .findTransitionRule(fromStatus.name(), toStatus.name())
             .orElseThrow(() -> ApiException.unprocessable("INVALID_TRANSITION",
@@ -338,7 +377,9 @@ public class ComplaintTxService {
         if (notifyTarget != null && !notifyTarget.equals(caller.id())) {
             notifications.queueInApp(notifyTarget, "COMPLAINT_ASSIGNED", notificationPayload(
                 complaint.id(), complaint.code(),
-                "Issue " + complaint.code() + " (" + complaint.title() + ") was assigned to " + dept.name() + "."));
+                "Issue " + complaint.code() + " (" + complaint.title() + ") was assigned to "
+                    + (assignee != null ? "you" : "your department")
+                    + ". Start work and mark it done when the fix is complete."));
         }
         if (!complaint.reporterId().equals(caller.id())) {
             notifications.queueInApp(complaint.reporterId(), "COMPLAINT_ASSIGNED", notificationPayload(
@@ -396,7 +437,8 @@ public class ComplaintTxService {
             notifications.queueInApp(targetUser, "COMPLAINT_ASSIGNED", notificationPayload(
                 complaint.id(), complaint.code(),
                 "Issue " + complaint.code() + " (" + complaint.title() + ") was reassigned to "
-                    + (assignee != null ? assignee.fullName() : dept.name()) + "."));
+                    + (assignee != null ? assignee.fullName() : dept.name())
+                    + ". Start work and mark it done when the fix is complete."));
         }
     }
 
@@ -474,6 +516,67 @@ public class ComplaintTxService {
             notifications.queueInApp(complaint.reporterId(), "COMPLAINT_RESOLVED", notificationPayload(
                 complaint.id(), complaint.code(),
                 "Issue " + complaint.code() + " was marked resolved. Please verify the fix."));
+        }
+    }
+
+    /**
+     * The reporter says the work is fixed and attaches a photograph. The issue
+     * becomes RESOLVED and the assignee (or the department head) is asked to
+     * approve it; only a supervisor or administrator can then close it.
+     */
+    private void handleReporterMarksFixed(UserAccount caller, ComplaintRecord complaint,
+                                          TransitionRequest request, String note) {
+        List<ValidatedAttachment> photos =
+            attachmentLinks.validateForComplaint(request.attachmentKeys());
+        if (photos.isEmpty()) {
+            throw ApiException.unprocessable("PHOTO_REQUIRED",
+                "Attach a photograph of the completed work so it can be approved.");
+        }
+
+        int rows = repository.applyReporterResolve(complaint.id(), complaint.version());
+        if (rows == 0) {
+            throw ApiException.conflict("VERSION_CONFLICT", VERSION_CONFLICT_MESSAGE);
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (!note.isEmpty()) {
+            payload.put("note", note);
+        }
+        payload.put("reported_by", "REPORTER");
+        Long eventId = repository.insertEvent(complaint.id(), caller.id(), caller.role().name(),
+            "RESOLVED", complaint.status(), "RESOLVED", payload);
+        attachmentLinks.linkAll(complaint.id(), eventId, "RESOLUTION", photos);
+
+        UUID reviewer = complaint.assignedTo() != null
+            ? complaint.assignedTo()
+            : complaint.departmentHeadUserId();
+        if (reviewer != null && !reviewer.equals(caller.id())) {
+            notifications.queueInApp(reviewer, "COMPLAINT_AWAITING_APPROVAL", notificationPayload(
+                complaint.id(), complaint.code(),
+                "The reporter marked " + complaint.code()
+                    + " as fixed. Check the photo and approve it to close the issue."));
+        }
+    }
+
+    /** A supervisor or administrator closes an issue directly, without the reporter. */
+    private void handleManagerClose(UserAccount caller, ComplaintRecord complaint,
+                                    ComplaintStatus fromStatus, String note) {
+        int rows = fromStatus == ComplaintStatus.IN_PROGRESS
+            ? repository.applyVerifyFromInProgress(complaint.id(), complaint.version())
+            : repository.applyVerify(complaint.id(), complaint.version());
+        if (rows == 0) {
+            throw ApiException.conflict("VERSION_CONFLICT", VERSION_CONFLICT_MESSAGE);
+        }
+
+        Map<String, Object> payload = note.isEmpty() ? Map.of() : Map.of("note", note);
+        repository.insertEvent(complaint.id(), caller.id(), caller.role().name(),
+            "VERIFIED", complaint.status(), "VERIFIED", payload);
+
+        if (!complaint.reporterId().equals(caller.id())) {
+            notifications.queueInApp(complaint.reporterId(), "COMPLAINT_VERIFIED", notificationPayload(
+                complaint.id(), complaint.code(),
+                "Issue " + complaint.code() + " was completed and closed by "
+                    + caller.fullName() + "."));
         }
     }
 

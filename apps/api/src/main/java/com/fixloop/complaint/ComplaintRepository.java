@@ -238,6 +238,28 @@ public class ComplaintRepository {
             complaintId, expectedVersion);
     }
 
+    /**
+     * The reporter marks the work fixed. Allowed before or after a claim so a
+     * forgotten task can still be reported done, but it never closes the issue:
+     * an administrator has to approve it afterwards.
+     */
+    public int applyReporterResolve(UUID complaintId, int expectedVersion) {
+        return jdbc.update(
+            "UPDATE complaints SET status = 'RESOLVED', resolved_at = now(), "
+                + "version = version + 1, updated_at = now() "
+                + "WHERE id = ? AND version = ? AND status IN ('ASSIGNED', 'IN_PROGRESS')",
+            complaintId, expectedVersion);
+    }
+
+    /** A supervisor or administrator closes an in-progress fix directly. */
+    public int applyVerifyFromInProgress(UUID complaintId, int expectedVersion) {
+        return jdbc.update(
+            "UPDATE complaints SET status = 'VERIFIED', verified_at = now(), "
+                + "version = version + 1, updated_at = now() "
+                + "WHERE id = ? AND version = ? AND status = 'IN_PROGRESS'",
+            complaintId, expectedVersion);
+    }
+
     public int applyResolve(UUID complaintId, int expectedVersion) {
         return jdbc.update(
             "UPDATE complaints SET status = 'RESOLVED', resolved_at = now(), "

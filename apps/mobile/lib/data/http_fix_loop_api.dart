@@ -271,6 +271,17 @@ class HttpFixLoopApi implements FixLoopApi {
   }
 
   @override
+  Future<CreatedStaffAccount> resetPassword(String id) async {
+    final response = await _sendWithRefresh(
+      () => _client.post(
+        _uri('/api/v1/admin/users/$id/reset-password'),
+        headers: _jsonHeaders(),
+      ),
+    );
+    return CreatedStaffAccount.fromJson(_decodeObject(response));
+  }
+
+  @override
   Future<AdminUserRecord> updateUser(
     String id, {
     UserRole? role,

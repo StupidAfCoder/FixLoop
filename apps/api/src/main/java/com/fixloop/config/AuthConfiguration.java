@@ -35,6 +35,12 @@ public class AuthConfiguration {
     private static final int MINIMUM_SECRET_BYTES = 32;
     /** The single claim that carries authorisation. */
     public static final String ROLE_CLAIM = "role";
+    /**
+     * Set to {@code true} on a token issued to an account that must choose a
+     * new password first: one an administrator created, or whose password an
+     * administrator reset. It is absent once the person has changed it.
+     */
+    public static final String PASSWORD_CHANGE_CLAIM = "pwc";
 
     @Bean
     Clock clock() {

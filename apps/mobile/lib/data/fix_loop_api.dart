@@ -51,6 +51,11 @@ abstract interface class FixLoopApi {
     String? departmentId,
   });
 
+  /// Replaces a forgotten password with a new one-time password. The old
+  /// password stops working and the account's sessions are revoked, so the
+  /// person must sign in again and change it before doing anything else.
+  Future<CreatedStaffAccount> resetPassword(String id);
+
   /// Changes a role, department or active flag; null arguments keep their
   /// current value. The affected sessions are revoked on the server.
   Future<AdminUserRecord> updateUser(

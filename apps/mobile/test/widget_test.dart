@@ -73,7 +73,7 @@ void main() {
 
     await signInAs(tester, 'student1@bmu.edu.in');
     expect(find.text('My issues'), findsOneWidget);
-    expect(find.text('Check it'), findsOneWidget);
+    expect(find.text('View'), findsOneWidget);
 
     // Open Updates tab and mark notification read.
     await tapVisible(tester, find.text('Updates'));
@@ -149,7 +149,7 @@ void main() {
     await startApp(tester, api: api);
     await signInAs(tester, 'student1@bmu.edu.in');
 
-    await tapVisible(tester, find.text('Check it'));
+    await tapVisible(tester, find.text('View'));
     expect(find.text('# FL-2026-000024'), findsOneWidget);
     expect(find.text('Sample photo unavailable on server'), findsOneWidget);
 
@@ -161,15 +161,32 @@ void main() {
     expect(find.text('Assigned'), findsWidgets);
   });
 
-  testWidgets('student can verify resolved issue to close the loop', (tester) async {
+  testWidgets('a resolved fix waits for a manager instead of closing itself', (tester) async {
     await startApp(tester);
     await signInAs(tester, 'student1@bmu.edu.in');
 
-    await tapVisible(tester, find.text('Check it'));
-    await tapVisible(tester, find.byKey(const ValueKey<String>('action-verify')));
-    expect(find.text('Loop closed.'), findsOneWidget);
-    await tapVisible(tester, find.text('Done'));
-    expect(find.text('My issues'), findsOneWidget);
+    await tapVisible(tester, find.text('View'));
+    expect(
+      find.text('Waiting for a supervisor or administrator to approve the photo.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey<String>('action-verify')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('action-reopen')), findsOneWidget);
+  });
+
+  testWidgets('supervisor marks a task done and closes the issue', (tester) async {
+    await startApp(tester);
+    await signInAs(tester, 'head.fac@bmu.edu.in');
+
+    await tapVisible(tester, find.text('All queue'));
+    await tapVisible(tester, find.text('Streetlight flickering at Main Gate'));
+    await tapVisible(tester, find.byKey(const ValueKey<String>('action-claim')));
+    await tapVisible(tester, find.byKey(const ValueKey<String>('action-close')));
+    await tapVisible(
+      tester,
+      find.descendant(of: find.byType(AlertDialog), matching: find.text('Mark done')),
+    );
+    expect(find.text('Closed'), findsWidgets);
   });
 
   testWidgets('staff queue claims, adds note, resolves, and views analytics', (tester) async {
@@ -208,6 +225,57 @@ void main() {
     await tapVisible(tester, find.text('Next'));
     await tapVisible(tester, find.byKey(const ValueKey<String>('add-photo')));
     expect(find.text('Choose a photo smaller than 5 MB.'), findsOneWidget);
+  });
+
+  testWidgets('an administrator resets a password and the next sign-in forces a change',
+      (tester) async {
+    await startApp(tester);
+    await signInAs(tester, 'admin@bmu.edu.in');
+
+    await tapVisible(tester, find.text('Admin'));
+    expect(find.text('Campus accounts'), findsOneWidget);
+
+    // The reset hands over a one-time password exactly once.
+    await tapVisible(tester, find.byKey(const ValueKey<String>('reset-password-sup-fac')));
+    await tapVisible(tester, find.byKey(const ValueKey<String>('confirm-reset-password')));
+    expect(find.text('Password reset'), findsOneWidget);
+    expect(find.text('Campus-Temp-2026'), findsOneWidget);
+    await tapVisible(tester, find.text('Done'));
+
+    await tapVisible(tester, find.text('Profile'));
+    await tapVisible(tester, find.byKey(const ValueKey<String>('sign-out-button')));
+
+    // The supervisor signs in with the one-time password and can do nothing
+    // else until they choose a new one.
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-email')),
+      'head.fac@bmu.edu.in',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-password')),
+      'Campus-Temp-2026',
+    );
+    await tapVisible(tester, find.byKey(const ValueKey<String>('auth-submit')));
+    expect(find.text('Set a new password'), findsOneWidget);
+    expect(find.text('Campus home'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('forced-current-password')),
+      'Campus-Temp-2026',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('forced-new-password')),
+      'library-window-2027',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('forced-confirm-password')),
+      'library-window-2027',
+    );
+    await tapVisible(tester, find.byKey(const ValueKey<String>('forced-password-submit')));
+
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Password updated. Please sign in with your new password.'),
+        findsOneWidget);
   });
 
   testWidgets('supports dark mode and small 320px viewport with 1.5x text scale without overflow', (tester) async {

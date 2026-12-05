@@ -154,6 +154,54 @@ class _AdminConsolePageState extends State<AdminConsolePage> {
     }
   }
 
+  /// Replaces a forgotten password with a new one-time password, so a
+  /// supervisor who lost theirs does not need a duplicate account.
+  Future<void> _resetPassword(AdminUserRecord account) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Reset password for ${account.fullName}?'),
+        content: Text(
+          'Their current password stops working immediately and their other '
+          'sessions are signed out. You will see a new one-time password once.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('confirm-reset-password'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Reset password'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final reset = await widget.controller.api.resetPassword(account.id);
+      if (!mounted) return;
+      await _loadUsers();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _TemporaryPasswordDialog(
+          title: 'Password reset',
+          intro: 'The old password no longer works and their other sessions '
+              'were signed out. Give them this one-time password; they must '
+              'change it at their next sign-in.',
+          user: reset.user,
+          temporaryPassword: reset.temporaryPassword,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) _showMessage(e.message);
+    } catch (_) {
+      if (mounted) _showMessage('Could not reset that password.');
+    }
+  }
+
   Future<void> _createAccount() async {
     if (_creating) return;
     final fullName = _name.text.trim();
@@ -188,7 +236,12 @@ class _AdminConsolePageState extends State<AdminConsolePage> {
       if (!mounted) return;
       await showDialog<void>(
         context: context,
-        builder: (_) => _TemporaryPasswordDialog(created: created),
+        builder: (_) => _TemporaryPasswordDialog(
+          title: 'Account created',
+          intro: 'Give them this one-time password; they must change it at first sign-in.',
+          user: created.user,
+          temporaryPassword: created.temporaryPassword,
+        ),
       );
     } on ApiException catch (e) {
       if (mounted) {
@@ -359,6 +412,7 @@ class _AdminConsolePageState extends State<AdminConsolePage> {
               account: account,
               isSelf: widget.controller.currentUser?.id == account.id,
               onTap: () => _editUser(account),
+              onReset: () => _resetPassword(account),
             ),
       ],
     );
@@ -532,11 +586,20 @@ class _AdminConsolePageState extends State<AdminConsolePage> {
 }
 
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.account, required this.isSelf, required this.onTap});
+  const _AccountRow({
+    required this.account,
+    required this.isSelf,
+    required this.onTap,
+    required this.onReset,
+  });
 
   final AdminUserRecord account;
   final bool isSelf;
   final VoidCallback onTap;
+
+  /// A new one-time password for this person, shown once. Hidden on your own
+  /// account: another administrator has to do that, so the server says the same.
+  final VoidCallback onReset;
 
   @override
   Widget build(BuildContext context) {
@@ -611,7 +674,14 @@ class _AccountRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
+              if (!isSelf)
+                IconButton(
+                  key: ValueKey<String>('reset-password-${account.id}'),
+                  tooltip: 'Reset password',
+                  onPressed: onReset,
+                  icon: const Icon(Icons.key_rounded, size: 20),
+                ),
+              const SizedBox(width: 2),
               Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
             ],
           ),
@@ -754,9 +824,17 @@ class _AccountEditorDialogState extends State<_AccountEditorDialog> {
 }
 
 class _TemporaryPasswordDialog extends StatelessWidget {
-  const _TemporaryPasswordDialog({required this.created});
+  const _TemporaryPasswordDialog({
+    required this.title,
+    required this.intro,
+    required this.user,
+    required this.temporaryPassword,
+  });
 
-  final CreatedStaffAccount created;
+  final String title;
+  final String intro;
+  final AdminUserRecord user;
+  final String temporaryPassword;
 
   @override
   Widget build(BuildContext context) {
@@ -764,15 +842,14 @@ class _TemporaryPasswordDialog extends StatelessWidget {
     final text = Theme.of(context).textTheme;
 
     return AlertDialog(
-      title: const Text('Account created'),
+      title: Text(title),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              '${created.user.fullName} can sign in with ${created.user.email}. '
-              'Give them this one-time password; they must change it at first sign-in.',
+              '${user.fullName} can sign in with ${user.email}. $intro',
               style: text.bodyMedium,
             ),
             const SizedBox(height: 14),
@@ -783,7 +860,7 @@ class _TemporaryPasswordDialog extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: SelectableText(
-                created.temporaryPassword,
+                temporaryPassword,
                 style: text.titleMedium?.copyWith(
                   color: colors.onPrimaryContainer,
                   fontWeight: FontWeight.w700,
@@ -802,7 +879,7 @@ class _TemporaryPasswordDialog extends StatelessWidget {
       actions: <Widget>[
         TextButton.icon(
           onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: created.temporaryPassword));
+            await Clipboard.setData(ClipboardData(text: temporaryPassword));
           },
           icon: const Icon(Icons.copy_rounded, size: 18),
           label: const Text('Copy'),

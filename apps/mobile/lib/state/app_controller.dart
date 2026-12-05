@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/fix_loop_api.dart';
@@ -20,9 +22,17 @@ class AppController extends ChangeNotifier {
   List<DepartmentModel> _departments = const <DepartmentModel>[];
   NotificationList? _notifications;
   AnalyticsSummary? _analytics;
+  Timer? _notificationTimer;
+
+  /// A supervisor learns about a new assignment without pulling to refresh.
+  static const Duration _notificationPollInterval = Duration(seconds: 45);
 
   UserAccount? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
+
+  /// True while the account still holds a one-time password from an
+  /// administrator: the app must show only the forced change screen.
+  bool get mustChangePassword => _currentUser?.mustChangePassword ?? false;
   bool get isBusy => _busy;
   String? get bannerError => _bannerError;
 
@@ -47,7 +57,11 @@ class AppController extends ChangeNotifier {
     try {
       await api.login(email: email, password: password);
       _currentUser = await api.me();
+      // The server refuses every other endpoint until the password is changed,
+      // so loading the queues now would only fill the screen with errors.
+      if (_currentUser!.mustChangePassword) return;
       await loadInitialData();
+      _startNotificationPolling();
     } finally {
       _busy = false;
       notifyListeners();
@@ -66,7 +80,9 @@ class AppController extends ChangeNotifier {
       await api.register(email: email, password: password, fullName: fullName);
       await api.login(email: email, password: password);
       _currentUser = await api.me();
+      if (_currentUser!.mustChangePassword) return;
       await loadInitialData();
+      _startNotificationPolling();
     } finally {
       _busy = false;
       notifyListeners();
@@ -81,7 +97,9 @@ class AppController extends ChangeNotifier {
     try {
       if (!await api.restoreSession()) return false;
       _currentUser = await api.me();
+      if (_currentUser!.mustChangePassword) return true;
       await loadInitialData();
+      _startNotificationPolling();
       return true;
     } on ApiException {
       _currentUser = null;
@@ -112,6 +130,14 @@ class AppController extends ChangeNotifier {
       _bannerError = e.message;
     }
     notifyListeners();
+  }
+
+  void _startNotificationPolling() {
+    _notificationTimer?.cancel();
+    if (_currentUser == null) return;
+    _notificationTimer = Timer.periodic(_notificationPollInterval, (_) {
+      if (_currentUser != null) refreshNotifications();
+    });
   }
 
   Future<void> refreshNotifications() async {
@@ -163,6 +189,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> signOut({String? message}) async {
+    _notificationTimer?.cancel();
+    _notificationTimer = null;
     await api.logout();
     _currentUser = null;
     _categories = const <CategoryModel>[];
@@ -175,6 +203,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _handleSessionExpired() {
+    _notificationTimer?.cancel();
+    _notificationTimer = null;
     _currentUser = null;
     _categories = const <CategoryModel>[];
     _locations = const <LocationModel>[];
@@ -187,6 +217,8 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _notificationTimer?.cancel();
+    _notificationTimer = null;
     api.setSessionExpiredHandler(null);
     super.dispose();
   }

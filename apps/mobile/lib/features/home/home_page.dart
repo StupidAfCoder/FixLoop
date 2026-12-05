@@ -51,7 +51,8 @@ class _CampusHomePageState extends State<CampusHomePage> {
     _queueFilter = switch (_user.role) {
       UserRole.student => _QueueFilter.mine,
       UserRole.staff => _QueueFilter.assignedToMe,
-      UserRole.supervisor || UserRole.admin => _QueueFilter.needsTriage,
+      UserRole.supervisor => _QueueFilter.needsTriage,
+      UserRole.admin => _QueueFilter.allDept,
     };
     _loadComplaints(reset: true);
   }
@@ -284,7 +285,7 @@ class _CampusHomePageState extends State<CampusHomePage> {
                             ? _buildUpdatesTab(context)
                             : _buildProfileTab(context)))),
           ),
-          if (isQueueTab && (_user.role == UserRole.student || _user.role == UserRole.admin))
+          if (isQueueTab && _user.role == UserRole.student)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
               child: Align(
@@ -305,7 +306,6 @@ class _CampusHomePageState extends State<CampusHomePage> {
   Widget _buildComplaintsTab(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final analytics = widget.controller.analytics;
 
     ComplaintSummary? featuredResolved;
     if (_user.role == UserRole.student && _queueFilter == _QueueFilter.mine) {
@@ -358,26 +358,6 @@ class _CampusHomePageState extends State<CampusHomePage> {
                   : 'Track your reports and open campus activity',
               style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
             ),
-            if (analytics != null) ...<Widget>[
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  _StatPill(label: 'Open', value: analytics.openCount),
-                  _StatPill(label: 'In progress', value: analytics.inProgressCount),
-                  _StatPill(label: 'Needs check', value: analytics.awaitingVerificationCount),
-                  if (_isStaffOrAbove)
-                    _StatPill(
-                      label: 'Overdue',
-                      value: analytics.overdueCount,
-                      alert: analytics.overdueCount > 0,
-                    )
-                  else
-                    _StatPill(label: 'Closed', value: analytics.verifiedCount),
-                ],
-              ),
-            ],
             const SizedBox(height: 16),
             _buildQueueSegmentedControl(),
             const SizedBox(height: 10),
@@ -518,14 +498,25 @@ class _CampusHomePageState extends State<CampusHomePage> {
         ],
       );
     }
+    if (_user.role == UserRole.supervisor) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: <Widget>[
+          _queueFilterChip('Needs triage', _QueueFilter.needsTriage),
+          _queueFilterChip('Unclaimed', _QueueFilter.unclaimed),
+          _queueFilterChip('Overdue', _QueueFilter.overdue),
+          _queueFilterChip('All queue', _QueueFilter.allDept),
+        ],
+      );
+    }
+    // An administrator works from the whole queue, so two filters are enough.
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: <Widget>[
-        _queueFilterChip('Needs triage', _QueueFilter.needsTriage),
-        _queueFilterChip('Unclaimed', _QueueFilter.unclaimed),
-        _queueFilterChip('Overdue', _QueueFilter.overdue),
         _queueFilterChip('All queue', _QueueFilter.allDept),
+        _queueFilterChip('Overdue', _QueueFilter.overdue),
       ],
     );
   }
@@ -567,7 +558,7 @@ class _CampusHomePageState extends State<CampusHomePage> {
       onRefresh: widget.controller.refreshAnalytics,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -862,33 +853,6 @@ class _NotificationIcon extends StatelessWidget {
   }
 }
 
-class _StatPill extends StatelessWidget {
-  const _StatPill({required this.label, required this.value, this.alert = false});
-  final String label;
-  final int value;
-  final bool alert;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: alert ? colors.errorContainer : colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(100),
-      ),
-      child: Text(
-        '$value $label',
-        style: text.bodyMedium?.copyWith(
-          color: alert ? colors.onErrorContainer : colors.onSurface,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
 class _KpiCard extends StatelessWidget {
   const _KpiCard({required this.label, required this.value, this.highlightAlert = false});
   final String label;
@@ -954,9 +918,9 @@ class _FeaturedResolvedCard extends StatelessWidget {
               style: text.titleMedium,
             ),
             const SizedBox(height: 2),
-            Text('${issue.code} · Awaiting your check', textAlign: TextAlign.center),
+            Text('${issue.code} · Waiting for approval', textAlign: TextAlign.center),
             const SizedBox(height: 10),
-            FilledButton(onPressed: onOpen, child: const Text('Check it')),
+            FilledButton(onPressed: onOpen, child: const Text('View')),
           ],
         ),
       ),

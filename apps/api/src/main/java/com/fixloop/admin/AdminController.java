@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.fixloop.admin.dto.AdminUserResponse;
 import com.fixloop.admin.dto.CreateUserRequest;
 import com.fixloop.admin.dto.CreatedAccountResponse;
+import com.fixloop.admin.dto.ResetPasswordResponse;
 import com.fixloop.admin.dto.UpdateUserRequest;
 import com.fixloop.auth.AuthPrincipal;
 import jakarta.validation.Valid;
@@ -50,6 +51,16 @@ public class AdminController {
         CreatedAccountResponse created =
             adminService.createUser(AuthPrincipal.userId(jwt), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    /**
+     * Replaces a forgotten password with a new one-time password. The response
+     * carries it once; it cannot be looked up again afterwards.
+     */
+    @PostMapping("/users/{id}/reset-password")
+    public ResetPasswordResponse resetPassword(@AuthenticationPrincipal Jwt jwt,
+                                              @PathVariable UUID id) {
+        return adminService.resetPassword(AuthPrincipal.userId(jwt), id);
     }
 
     @PatchMapping("/users/{id}")

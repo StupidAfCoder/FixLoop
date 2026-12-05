@@ -33,7 +33,7 @@ class AnalyticsReportPage extends StatelessWidget {
                   onRefresh: controller.refreshAnalytics,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                     children: <Widget>[
                       _Headline(analytics: analytics),
                       const SizedBox(height: 20),

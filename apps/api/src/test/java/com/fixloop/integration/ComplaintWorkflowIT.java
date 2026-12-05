@@ -316,7 +316,15 @@ class ComplaintWorkflowIT {
             "note", "Tightened coupling and sealed joint."
         ));
         int resolvedVer = ((Number) reResolved.getBody().get("version")).intValue();
-        ResponseEntity<Map> verified = postJson("/api/v1/complaints/" + complaintId + "/transition", s1Token, null, Map.of(
+        // The reporter cannot approve their own report; an administrator closes it.
+        ResponseEntity<Map> selfApproval = postJson("/api/v1/complaints/" + complaintId + "/transition", s1Token, null, Map.of(
+            "toStatus", "VERIFIED",
+            "version", resolvedVer
+        ));
+        assertThat(selfApproval.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(selfApproval.getBody()).containsEntry("code", "APPROVAL_REQUIRED");
+
+        ResponseEntity<Map> verified = postJson("/api/v1/complaints/" + complaintId + "/transition", adminToken, null, Map.of(
             "toStatus", "VERIFIED",
             "version", resolvedVer
         ));
@@ -324,7 +332,48 @@ class ComplaintWorkflowIT {
         assertThat(verified.getBody()).containsEntry("status", "VERIFIED");
         assertThat(verified.getBody().get("verifiedAt")).isNotNull();
 
-        // 6. Seeded attachment row lacking disk file returns clean 404 ATTACHMENT_FILE_MISSING.
+        // 6. The reporter can report the work fixed with a photograph even when
+        // nobody claimed it; an administrator still has to approve it.
+        ResponseEntity<Map> wifiCreated = postJson("/api/v1/complaints", s1Token, null, Map.of(
+            "categoryId", catWifiId.toString(),
+            "locationId", locCampusId.toString(),
+            "title", "Wi-Fi drops during lectures",
+            "description", "The lecture hall access point reboots."
+        ));
+        assertThat(wifiCreated.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String wifiId = (String) wifiCreated.getBody().get("id");
+        int wifiVersion = ((Number) wifiCreated.getBody().get("version")).intValue();
+
+        ResponseEntity<Map> fixedWithoutPhoto = postJson("/api/v1/complaints/" + wifiId + "/transition", s1Token, null, Map.of(
+            "toStatus", "RESOLVED",
+            "version", wifiVersion,
+            "note", "Restarted the access point."
+        ));
+        assertThat(fixedWithoutPhoto.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(fixedWithoutPhoto.getBody()).containsEntry("code", "PHOTO_REQUIRED");
+
+        ResponseEntity<Map> reporterFixed = postJson("/api/v1/complaints/" + wifiId + "/transition", s1Token, null, Map.of(
+            "toStatus", "RESOLVED",
+            "version", wifiVersion,
+            "note", "Restarted the access point.",
+            "attachmentKeys", List.of(uploadPng(s1Token))
+        ));
+        assertThat(reporterFixed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(reporterFixed.getBody()).containsEntry("status", "RESOLVED");
+        int reporterFixedVersion = ((Number) reporterFixed.getBody().get("version")).intValue();
+
+        assertThat(postJson("/api/v1/complaints/" + wifiId + "/transition", s1Token, null, Map.of(
+            "toStatus", "VERIFIED",
+            "version", reporterFixedVersion
+        )).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        ResponseEntity<Map> wifiApproved = postJson("/api/v1/complaints/" + wifiId + "/transition", adminToken, null, Map.of(
+            "toStatus", "VERIFIED",
+            "version", reporterFixedVersion
+        ));
+        assertThat(wifiApproved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(wifiApproved.getBody()).containsEntry("status", "VERIFIED");
+
+        // 7. Seeded attachment row lacking disk file returns clean 404 ATTACHMENT_FILE_MISSING.
         UUID missingFileAttId = UUID.randomUUID();
         jdbc.update("INSERT INTO attachments (id, complaint_id, kind, storage_key, mime_type, size_bytes) "
             + "VALUES (?, ?, 'REPORT', 'complaints/2026/10/seeded-missing.jpg', 'image/jpeg', 12345)",
@@ -333,7 +382,7 @@ class ComplaintWorkflowIT {
         assertThat(missingFileResp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(missingFileResp.getBody()).containsEntry("code", "ATTACHMENT_FILE_MISSING");
 
-        // 7. Notifications & Analytics summary.
+        // 8. Notifications & Analytics summary.
         ResponseEntity<Map> studentNotifs = getForMap("/api/v1/notifications", s1Token);
         assertThat(studentNotifs.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(((Number) studentNotifs.getBody().get("unreadCount")).longValue()).isGreaterThan(0L);
@@ -345,7 +394,7 @@ class ComplaintWorkflowIT {
 
         ResponseEntity<Map> adminAnalytics = getForMap("/api/v1/analytics/summary", adminToken);
         assertThat(adminAnalytics.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(((Number) adminAnalytics.getBody().get("totalComplaints")).longValue()).isEqualTo(2L);
+        assertThat(((Number) adminAnalytics.getBody().get("totalComplaints")).longValue()).isEqualTo(3L);
         assertThat(((List<?>) adminAnalytics.getBody().get("byDepartment"))).hasSize(1); // ICC still open
 
         ResponseEntity<Map> studentAnalytics = getForMap("/api/v1/analytics/summary", s1Token);

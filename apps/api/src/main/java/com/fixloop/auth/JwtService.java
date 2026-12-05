@@ -45,6 +45,9 @@ public class JwtService {
         if (user.scopeLocationId() != null) {
             claims.claim("scope", user.scopeLocationId().toString());
         }
+        if (user.mustChangePassword()) {
+            claims.claim(AuthConfiguration.PASSWORD_CHANGE_CLAIM, true);
+        }
 
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String value = encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();

@@ -410,6 +410,54 @@ class FakeFixLoopApi implements FixLoopApi {
   }
 
   @override
+  Future<CreatedStaffAccount> resetPassword(String id) async {
+    final caller = _requireUser();
+    if (caller.role != UserRole.admin) {
+      throw const ApiException(statusCode: 403, code: 'FORBIDDEN', message: 'Only administrators can manage accounts.');
+    }
+    if (caller.id == id) {
+      throw const ApiException(
+        statusCode: 403,
+        code: 'SELF_RESET_FORBIDDEN',
+        message: 'Ask another administrator to reset your password.',
+      );
+    }
+    final index = _adminUsers.indexWhere((u) => u.id == id);
+    if (index < 0) {
+      throw const ApiException(statusCode: 404, code: 'USER_NOT_FOUND', message: 'That account does not exist.');
+    }
+    final current = _adminUsers[index];
+    final updated = AdminUserRecord(
+      id: current.id,
+      email: current.email,
+      fullName: current.fullName,
+      role: current.role,
+      departmentId: current.departmentId,
+      departmentName: current.departmentName,
+      scopeLocationId: current.scopeLocationId,
+      active: current.active,
+      mustChangePassword: true,
+    );
+    _adminUsers[index] = updated;
+    const temporaryPassword = 'Campus-Temp-2026';
+    _passwordsByEmail[updated.email] = temporaryPassword;
+    final account = _usersByEmail[updated.email];
+    if (account != null) {
+      _usersByEmail[updated.email] = UserAccount(
+        id: account.id,
+        email: account.email,
+        fullName: account.fullName,
+        role: account.role,
+        departmentId: account.departmentId,
+        scopeLocationId: account.scopeLocationId,
+        emailVerified: account.emailVerified,
+        mustChangePassword: true,
+      );
+    }
+    return CreatedStaffAccount(user: updated, temporaryPassword: temporaryPassword);
+  }
+
+  @override
   Future<AdminUserRecord> updateUser(
     String id, {
     UserRole? role,
